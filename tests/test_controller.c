@@ -61,7 +61,7 @@ int bus_write(uint8_t addr,const uint8_t *p,unsigned n){
         else{assert(n==3&&restored<3);if(p[0]==regs[restored])assert(!p[1]&&!p[2]);
              else{assert(p[0]==(0xb0|regs[restored])&&p[1]==0x51&&p[2]==0x37);restored++;}}
     }
-    else{assert(addr==0x27&&(n==3||n==6));lcd_seen=1;if(bus_ok)observe_lcd(p,n);}
+    else{assert(addr==0x21&&(n==3||n==6));lcd_seen=1;if(bus_ok)observe_lcd(p,n);}
     return bus_ok;
 }
 static void tick(unsigned n){while(n--){SCH_Update();SCH_Dispatch_Tasks();}}
@@ -94,12 +94,32 @@ int main(void){
     tick(184);assert(phase==R1_GREEN);tick(1);assert(phase==R1_AMBER);tick(200);assert(phase==R2_GREEN);
     tick(500);assert(phase==R2_AMBER);tick(200);assert(phase==R1_GREEN);
     tick(500);keys=1;tick(1);keys=0;tick(2);assert(mode==AUTOMATIC);key(KEY_MODE);
-    assert(mode==MANUAL&&phase==BOTH_RED);key(KEY_NEXT);assert(phase==R1_GREEN);
-    keys=1<<KEY_NEXT;tick(82);assert(phase==R1_AMBER&&button_long(KEY_NEXT)&&!button_long(KEY_NEXT));
-    keys=0;tick(4);key(KEY_MODE);assert(mode==TUNING&&phase==BOTH_RED);
-    key(KEY_PLUS);key(KEY_MODE);assert(mode==TUNING&&invalid&&active.red==7);
-    key(KEY_NEXT);key(KEY_PLUS);key(KEY_MODE);assert(mode==AUTOMATIC&&active.red==8&&active.green==6);
-    assert(phase==R1_GREEN);bus_ok=0;tick(610);assert(phase==R1_AMBER&&!climate_valid);
+    assert(mode==MANUAL&&phase==BOTH_RED&&a==L_RED&&b==L_RED);
+    key(KEY_NEXT);assert(phase==R1_GREEN&&a==L_GREEN&&b==L_RED);
+    tick(600);assert(phase==R1_GREEN);
+    keys=1<<KEY_NEXT;tick(3);
+    assert(phase==R1_AMBER&&a==L_AMBER&&b==L_RED);
+    tick(199);assert(phase==R1_AMBER);
+    tick(1);assert(phase==R2_GREEN&&a==L_RED&&b==L_GREEN);
+    tick(250);assert(phase==R2_GREEN&&button_long(KEY_NEXT)&&!button_long(KEY_NEXT));
+    keys=0;tick(4);
+    key(KEY_NEXT);assert(phase==R2_AMBER&&a==L_RED&&b==L_AMBER);
+    key(KEY_NEXT);tick(200);assert(phase==R1_GREEN&&a==L_GREEN&&b==L_RED);
+    key(KEY_NEXT);assert(phase==R1_AMBER);
+    key(KEY_MODE);assert(mode==TUNING&&phase==BOTH_RED);
+    tick(201);assert(phase==BOTH_RED&&a==L_RED&&b==L_RED);
+    assert(memcmp(lcd_cells, ">RED07s  GRN05s ", 16) == 0);
+    key(KEY_PLUS);tick(50);
+    assert(draft.amber==3 && active.red==7 && active.amber==2);
+    assert(memcmp(lcd_cells, ">RED08s  GRN05s ", 16) == 0);
+    assert(memcmp(lcd_cells+16, "AMBER 03s       ", 16) == 0);
+    keys=1<<KEY_MODE;tick(3);keys=0;
+    assert(mode==AUTOMATIC && active.red==8 && active.green==5 && active.amber==3);
+    bus_ok=0;tick(499);assert(phase==R1_GREEN&&!climate_valid);
+    tick(1);assert(phase==R1_AMBER);tick(299);assert(phase==R1_AMBER);
+    tick(1);assert(phase==R2_GREEN);tick(499);assert(phase==R2_GREEN);
+    tick(1);assert(phase==R2_AMBER);tick(299);assert(phase==R2_AMBER);
+    tick(1);assert(phase==R1_GREEN);
     puts("PASS FSM: four phases, amber exit, bounce, long press, invalid/valid tuning; DHT frame/CRC and missing I2C");
 
     /* Both keys are stable in the same sample. MODE must clear NEXT. */
@@ -108,40 +128,58 @@ int main(void){
     assert(mode == MANUAL && phase == BOTH_RED);
     tick(250);
     assert(phase == BOTH_RED);
+    key(KEY_NEXT);assert(phase==R1_GREEN&&a==L_GREEN&&b==L_RED);
     key(KEY_MODE);
     assert(mode == TUNING && phase == BOTH_RED);
     bus_ok = 1;
     tick(220);
-    assert(memcmp(lcd_cells, "SET RED 8s", 10) == 0);
-    key(KEY_PLUS);
+    assert(memcmp(lcd_cells, ">RED08s  GRN05s ", 16) == 0);
+    key(KEY_NEXT);tick(50);
+    assert(memcmp(lcd_cells, " RED08s >GRN05s ", 16) == 0);
+    key(KEY_PLUS);key(KEY_PLUS);key(KEY_PLUS);
+    assert(invalid && draft.red==draft.green && draft.amber==0);
     key(KEY_MODE);
+    assert(mode==TUNING && active.green==5 && active.amber==3);
+    key(KEY_PLUS);key(KEY_MODE);
     tick(50);
-    assert(invalid && mode == TUNING);
-    assert(memcmp(lcd_cells + 16, "Need R = G + A", 14) == 0);
-    key(KEY_MINUS);
+    assert(invalid && mode==TUNING && phase==BOTH_RED && draft.green==9);
+    assert(memcmp(lcd_cells+16, "Need RED > GREEN", 16)==0);
+    key(KEY_NEXT);key(KEY_NEXT);assert(field==1 && invalid);
+    key(KEY_MINUS);key(KEY_MINUS);tick(50);
+    assert(!invalid && draft.amber==1);
+    assert(memcmp(lcd_cells+16, "AMBER 01s       ", 16)==0);
     key(KEY_MODE);
     assert(mode == AUTOMATIC && phase == R1_GREEN);
 
     /* Every tuning field clamps at both limits without uint8_t wraparound. */
     key(KEY_MODE); key(KEY_MODE);
-    for (unsigned selected = 0; selected < 3; ++selected) {
-        uint8_t *value = selected == 0 ? &draft.red :
-                         selected == 1 ? &draft.green : &draft.amber;
+    for (unsigned selected = 0; selected < 2; ++selected) {
+        uint8_t *value = selected == 0 ? &draft.red : &draft.green;
         assert(field == selected);
+        uint8_t initial = *value;
+        keys = (1 << KEY_PLUS) | (1 << KEY_MINUS);
+        tick(4); keys = 0; tick(4);
+        assert(*value == initial);
         for (unsigned i = 0; i < 110; ++i) key(KEY_MINUS);
         assert(*value == 1 && phase == BOTH_RED);
+        keys = (1 << KEY_PLUS) | (1 << KEY_MINUS);
+        tick(4); keys = 0; tick(4);
+        assert(*value == 1);
         for (unsigned i = 0; i < 110; ++i) key(KEY_PLUS);
         assert(*value == 99 && phase == BOTH_RED);
+        keys = (1 << KEY_PLUS) | (1 << KEY_MINUS);
+        tick(4); keys = 0; tick(4);
+        assert(*value == 99);
         key(KEY_NEXT);
     }
     key(KEY_MODE);
     assert(mode == TUNING && invalid && active.red == 8);
     puts("PASS integration: PCF8574 enable pulses and LCD text, MODE+NEXT,"
-         " stale timers, display recovery, tuning limits for all three colors");
+         " stale timers, LCD red/green selection, derived amber and tuning limits");
 
     /* Restore a valid set using the public button path, then exercise a busy sensor. */
-    const uint8_t targets[] = {7, 5, 2};
-    for (unsigned selected = 0; selected < 3; ++selected) {
+    const uint8_t targets[] = {7, 5};
+    for (unsigned selected = 0; selected < 2; ++selected) {
         for (unsigned value = 99; value > targets[selected]; --value) key(KEY_MINUS);
         key(KEY_NEXT);
     }

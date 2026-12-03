@@ -3,9 +3,9 @@
 #ifndef BOARD_BRINGUP
 #define BOARD_BRINGUP 0
 #endif
-/* Replace with measured A:B codes on the actual two Grove boards. */
-#define LIGHT_CODES_R1 {1,2,3,0} /* red, green, amber, off */
-#define LIGHT_CODES_R2 {1,2,3,0}
+/* A:B codes in red, green, amber, off order for each Grove module. */
+#define LIGHT_CODES_R1 {3,2,1,0}
+#define LIGHT_CODES_R2 {3,2,1,0}
 #define BUTTON_ACTIVE_LOW_MASK 0x0fu
-#define LCD_ADDR7 0x27u
+#define LCD_ADDR7 0x21u
 /* Typical PCF8574 backpack; verify RS=P0, RW=P1, EN=P2, BL=P3, D4..D7=P4..P7. */

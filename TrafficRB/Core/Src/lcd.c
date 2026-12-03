@@ -29,11 +29,21 @@ void lcd_run(void){
 static void row(int i,const char *s){for(int j=0;j<16;j++)wanted[16*i+j]=*s?*s++:' ';}
 void display_run(void){
     static const char *const phases[]={"G/R","A/R","R/G","R/A","R/R"};
-    char s[32];if(mode==TUNING){
-        unsigned v=field==0?draft.red:field==1?draft.green:draft.amber;
-        snprintf(s,sizeof(s),"SET %s %us",field==0?"RED":field==1?"GREEN":"AMBER",v);row(0,s);
-        if(invalid){row(1,"Need R = G + A");return;}
-    }else{snprintf(s,sizeof(s),"%s %s",mode==AUTOMATIC?"AUTO":"MAN",phases[phase]);row(0,s);}
+    char s[32];
+    if(mode==TUNING){
+        snprintf(s, sizeof(s), "%cRED%02us %cGRN%02us",
+                 field == 0 ? '>' : ' ', (unsigned)draft.red,
+                 field == 1 ? '>' : ' ', (unsigned)draft.green);
+        row(0, s);
+        if(invalid){
+            row(1, "Need RED > GREEN");
+        }else{
+            snprintf(s, sizeof(s), "AMBER %02us", (unsigned)draft.amber);
+            row(1, s);
+        }
+        return;
+    }
+    snprintf(s,sizeof(s),"%s %s",mode==AUTOMATIC?"AUTO":"MAN",phases[phase]);row(0,s);
     if(climate_valid){int t=temp10<0?-temp10:temp10;
         snprintf(s,sizeof(s),"%s%d.%dC %u.%u%%",temp10<0?"-":"",t/10,t%10,rh10/10,rh10%10);
         row(1,s);
